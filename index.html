@@ -458,6 +458,11 @@ th.sort-asc .sort-icon,th.sort-desc .sort-icon{opacity:1;color:var(--green)}
 .po-eta-soon{background:#fef3c7;color:#d97706}
 .po-eta-ok{background:#dcfce7;color:#15803d}
 .po-eta-none{background:#f3f4f6;color:#9ca3af}
+/* ── SALE SOURCE ── */
+.src-badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+.src-swatch{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:middle;margin-right:4px}
+.src-bar-wrap{background:var(--gray100);border-radius:4px;height:8px;overflow:hidden;flex:1}
+.src-bar-fill{height:100%;border-radius:4px;transition:width .4s}
 .po-summary-card{background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:8px 16px;display:flex;flex-direction:column;align-items:flex-end;min-width:110px}
 .po-summary-card .sc-val{font-size:18px;font-weight:700;color:#1a3354}
 .po-summary-card .sc-lbl{font-size:10px;font-weight:600;text-transform:uppercase;color:var(--gray500);letter-spacing:.04em;margin-top:1px}
@@ -1177,6 +1182,14 @@ th.sort-asc .sort-icon,th.sort-desc .sort-icon{opacity:1;color:var(--green)}
               </div>
             </div>
 
+            <!-- Sale Source -->
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">
+              <label style="font-size:10px;font-weight:700;color:var(--gray400);text-transform:uppercase;white-space:nowrap;letter-spacing:.04em">Source</label>
+              <select class="form-control" id="sale-source-select" style="font-size:12px;flex:1;height:30px;padding:0 6px">
+                <option value="">— Walk-in / Not specified —</option>
+              </select>
+            </div>
+
             <!-- Charge + Hold buttons -->
             <div style="display:flex;gap:8px">
               <button class="qb-charge-btn" id="checkout-btn" onclick="checkout()" disabled>⚡ Charge — KES 0</button>
@@ -1630,6 +1643,7 @@ th.sort-asc .sort-icon,th.sort-desc .sort-icon{opacity:1;color:var(--green)}
           <button class="report-tab" data-report="stockval" onclick="switchReport('stockval')">📊 Stock Value</button>
           <button class="report-tab" data-report="staff" onclick="switchReport('staff')">👤 Sales by Staff</button>
           <button class="report-tab" data-report="expiry" onclick="switchReport('expiry')">⏳ Expiry Tracker</button>
+          <button class="report-tab" data-report="source" onclick="switchReport('source')">📣 By Source</button>
         </div>
         <div id="report-content"></div>
       </div>
@@ -1832,6 +1846,18 @@ th.sort-asc .sort-icon,th.sort-desc .sort-icon{opacity:1;color:var(--green)}
               </div>
               <div id="targets-form" style="display:flex;flex-direction:column;gap:10px"></div>
               <button class="btn btn-primary" onclick="requireAdminPassword(saveTargets,'Save Staff Targets')">Save Targets</button>
+            </div>
+          </div>
+          <div class="card" style="margin-top:16px">
+            <div class="card-header"><h3>📣 Sale Sources</h3></div>
+            <div class="card-body" style="display:flex;flex-direction:column;gap:12px">
+              <p style="font-size:13px;color:var(--gray500);margin:0">Track where your sales come from. These appear as an optional field on every sale at the POS.</p>
+              <div id="sale-sources-list" style="display:flex;flex-direction:column;gap:8px"></div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input class="form-control" id="new-source-name" placeholder="New source name…" style="flex:1;font-size:13px" onkeydown="if(event.key==='Enter')addSaleSource()">
+                <input type="color" id="new-source-color" value="#1a3354" style="width:36px;height:36px;border:1px solid var(--gray200);border-radius:6px;cursor:pointer;padding:2px">
+                <button class="btn btn-primary" onclick="addSaleSource()">+ Add</button>
+              </div>
             </div>
           </div>
           <div class="card" style="margin-top:16px">
@@ -3586,7 +3612,7 @@ function navigate(page){
   const qbtn=document.getElementById('quote-btn');
   if(qbtn) qbtn.style.display=(page==='pos'&&['admin','manager','cashier'].includes(currentUser.role))?'inline-flex':'none';
   closeSidebar();
-  if(page==='pos'){renderPOS();switchPosTab('products');}
+  if(page==='pos'){renderPOS();switchPosTab('products');_refreshSourceSelect();}
   if(page==='sales-history') renderSalesHistory();
   if(page==='returns') renderReturns();
   if(page==='quotes') renderQuotes();
@@ -3597,6 +3623,7 @@ function navigate(page){
   if(page==='receiving') renderReceiving();
   if(page==='receipt-history'){renderReceiving();switchRecvTab('hist');}
   if(page==='reports') renderReports();
+  if(page==='settings') renderSaleSourcesList();
   if(page==='purchase-orders') renderPurchaseOrders();
   if(page==='users') renderUsers();
   if(page==='settings'){loadSettingsForm();renderBackupList();}
@@ -4134,6 +4161,11 @@ function checkout(){
     }
   }
   const saleId=uid();
+  // Read sale source (optional)
+  const _srcSel=document.getElementById('sale-source-select');
+  const _srcId=_srcSel?_srcSel.value:'';
+  const _srcObj=_srcId?(getSaleSources().find(s=>s.id===_srcId)||null):null;
+  const _srcName=_srcObj?_srcObj.name:'';
   // Deduct stock
   cart.forEach(ci=>{
     const p=DB.all('products').find(x=>x.id===ci.productId);
@@ -4145,7 +4177,7 @@ function checkout(){
   });
   // Record sale
   const totalDiscount=cart.reduce((a,i)=>{const orig=i.originalPrice||i.sellPrice;return a+(orig-i.sellPrice)*i.qty;},0);
-  const sale={id:saleId,items:cart.map(i=>({productId:i.productId,productName:i.name,qty:i.qty,sellPrice:i.sellPrice,originalPrice:i.originalPrice||i.sellPrice,discountAmount:(i.originalPrice||i.sellPrice)-i.sellPrice,buyPrice:i.buyPrice})),subtotal,tax,total,discount:totalDiscount,paymentMethod:selectedPayment,paidAmount,creditAmount,customerId:customer?customer.id:'',customerName:customer?customer.name:'',cashierId:currentUser.id,cashierName:currentUser.name,date:now(),saleType:activePricingTier==='transfer'?'transfer':'sale'};
+  const sale={id:saleId,items:cart.map(i=>({productId:i.productId,productName:i.name,qty:i.qty,sellPrice:i.sellPrice,originalPrice:i.originalPrice||i.sellPrice,discountAmount:(i.originalPrice||i.sellPrice)-i.sellPrice,buyPrice:i.buyPrice})),subtotal,tax,total,discount:totalDiscount,paymentMethod:selectedPayment,paidAmount,creditAmount,customerId:customer?customer.id:'',customerName:customer?customer.name:'',cashierId:currentUser.id,cashierName:currentUser.name,date:now(),saleType:activePricingTier==='transfer'?'transfer':'sale',sourceId:_srcId||undefined,sourceName:_srcName||undefined};
   DB.push('sales',sale);
   // Update customer balance if credit involved
   if(customer&&creditAmount>0){
@@ -4158,6 +4190,7 @@ function checkout(){
   document.getElementById('pos-customer-select').value='';
   document.getElementById('pos-credit-info').classList.add('hidden');
   document.getElementById('credit-partial-section').classList.add('hidden');
+  if(_srcSel) _srcSel.value='';
   document.querySelectorAll('.qb-pay-btn').forEach(b=>b.classList.toggle('active',b.dataset.method==='cash'));
   renderCart();
   showReceipt(sale);
@@ -5704,6 +5737,7 @@ function renderReports(){
   else if(activeReport==='stockval') el.innerHTML=renderStockValueReport();
   else if(activeReport==='staff') el.innerHTML=renderStaffReport();
   else if(activeReport==='expiry') el.innerHTML=renderExpiryReport();
+  else if(activeReport==='source') el.innerHTML=renderSourceReport();
 }
 
 /* ════════════════════════════════════════════════
@@ -6593,6 +6627,126 @@ function _adminPwSubmit(){
   }
 }
 
+/* ════════════════════════════════════════════════
+   SALE SOURCES
+════════════════════════════════════════════════ */
+const DEFAULT_SALE_SOURCES=[
+  {id:'src1',name:'Facebook',color:'#1877f2',active:true},
+  {id:'src2',name:'Instagram',color:'#e1306c',active:true},
+  {id:'src3',name:'TikTok',color:'#010101',active:true},
+  {id:'src4',name:'Jiji',color:'#ff6600',active:true},
+  {id:'src5',name:'Return Client',color:'#16a34a',active:true},
+  {id:'src6',name:'Field Activity',color:'#7c3aed',active:true},
+];
+function getSaleSources(){
+  return DB.get('sale_sources')||DEFAULT_SALE_SOURCES;
+}
+function _refreshSourceSelect(){
+  const sel=document.getElementById('sale-source-select');
+  if(!sel) return;
+  const cur=sel.value;
+  const sources=getSaleSources().filter(s=>s.active!==false);
+  sel.innerHTML='<option value="">— Walk-in / Not specified —</option>'+
+    sources.map(s=>`<option value="${s.id}"${s.id===cur?' selected':''}>${s.name}</option>`).join('');
+}
+function renderSaleSourcesList(){
+  const container=document.getElementById('sale-sources-list');
+  if(!container) return;
+  const sources=getSaleSources();
+  if(!sources.length){
+    container.innerHTML=`<p style="font-size:13px;color:var(--gray400)">No sources yet. Add one below.</p>`;
+    return;
+  }
+  container.innerHTML=sources.map((s,i)=>`
+    <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--gray100)">
+      <input type="color" value="${s.color}" style="width:30px;height:30px;border:1px solid var(--gray200);border-radius:6px;cursor:pointer;padding:2px;flex-shrink:0"
+        onchange="(function(el){var src=getSaleSources();src[${i}].color=el.value;DB.set('sale_sources',src);renderSaleSourcesList();_refreshSourceSelect();})(this)">
+      <input class="form-control" value="${s.name}" style="flex:1;font-size:13px"
+        onchange="(function(el){var src=getSaleSources();src[${i}].name=el.value;DB.set('sale_sources',src);_refreshSourceSelect();})(this)">
+      <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--gray500);cursor:pointer;white-space:nowrap">
+        <input type="checkbox" ${s.active!==false?'checked':''} onchange="(function(el){var src=getSaleSources();src[${i}].active=el.checked;DB.set('sale_sources',src);_refreshSourceSelect();})(this)"> Active
+      </label>
+      <button class="btn btn-secondary btn-sm" style="color:var(--red);border-color:var(--red)" onclick="deleteSaleSource('${s.id}')">✕</button>
+    </div>`).join('');
+}
+function addSaleSource(){
+  const nameEl=document.getElementById('new-source-name');
+  const colorEl=document.getElementById('new-source-color');
+  const name=(nameEl.value||'').trim();
+  if(!name){toast('Enter a source name','error');nameEl.focus();return;}
+  const sources=getSaleSources();
+  if(sources.some(s=>s.name.toLowerCase()===name.toLowerCase())){toast('Source already exists','error');return;}
+  sources.push({id:'src'+uid().slice(0,8),name,color:colorEl.value||'#6b7280',active:true});
+  DB.set('sale_sources',sources);
+  nameEl.value='';
+  colorEl.value='#1a3354';
+  renderSaleSourcesList();
+  _refreshSourceSelect();
+  toast('Source added');
+}
+function deleteSaleSource(id){
+  if(!confirm('Delete this source? Past sales tagged with it will keep the name but won\'t link to this entry.')) return;
+  const sources=getSaleSources().filter(s=>s.id!==id);
+  DB.set('sale_sources',sources);
+  renderSaleSourcesList();
+  _refreshSourceSelect();
+  toast('Source deleted');
+}
+
+function renderSourceReport(){
+  const sales=DB.all('sales').filter(s=>s.status!=='void'&&s.saleType!=='transfer');
+  const sources=getSaleSources();
+  const srcMap={};sources.forEach(s=>srcMap[s.id]=s);
+  const grandTotal=sales.reduce((a,s)=>a+s.total,0);
+  const grandCount=sales.length;
+
+  // Bucket by source
+  const byId={};
+  sales.forEach(s=>{
+    const key=s.sourceId||'__none__';
+    if(!byId[key]) byId[key]={id:s.sourceId||'',name:s.sourceName||'Walk-in / Not specified',color:s.sourceId&&srcMap[s.sourceId]?srcMap[s.sourceId].color:'#9ca3af',count:0,total:0,profit:0};
+    byId[key].count++;
+    byId[key].total+=s.total;
+    byId[key].profit+=(s.items||[]).reduce((a,i)=>a+(i.sellPrice-i.buyPrice)*i.qty,0);
+  });
+  const rows=Object.values(byId).sort((a,b)=>b.total-a.total);
+
+  if(!rows.length) return`<div class="report-section"><div class="empty-state"><div class="empty-icon">📣</div><p>No sales data yet</p></div></div>`;
+
+  const topTotal=rows[0]?rows[0].total:1;
+  const rowsHtml=rows.map(r=>`
+    <tr>
+      <td><span class="src-swatch" style="background:${r.color}"></span>${r.name}</td>
+      <td style="text-align:right">${r.count}</td>
+      <td style="text-align:right">${grandCount>0?((r.count/grandCount)*100).toFixed(1):'0'}%</td>
+      <td style="text-align:right;font-weight:600">${kes(r.total)}</td>
+      <td style="text-align:right">${grandTotal>0?((r.total/grandTotal)*100).toFixed(1):'0'}%</td>
+      <td style="text-align:right;color:${r.profit>=0?'var(--green)':'var(--red)'}">${kes(r.profit)}</td>
+      <td style="width:160px"><div class="src-bar-wrap"><div class="src-bar-fill" style="width:${topTotal>0?((r.total/topTotal)*100).toFixed(0):0}%;background:${r.color}"></div></div></td>
+    </tr>`).join('');
+
+  return`<div class="report-section">
+    <div class="report-title">Sales by Source</div>
+    <div class="report-subtitle">All-time breakdown of where your sales come from (excludes transfers &amp; voided sales)</div>
+    <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap">
+      <div class="stat-card"><div class="stat-icon" style="background:var(--green-light)">💰</div><div class="stat-value">${kes(grandTotal)}</div><div class="stat-label">Total Revenue</div></div>
+      <div class="stat-card"><div class="stat-icon" style="background:var(--blue-light)">🧾</div><div class="stat-value">${grandCount}</div><div class="stat-label">Total Sales</div></div>
+      <div class="stat-card"><div class="stat-icon" style="background:var(--amber-light)">📣</div><div class="stat-value">${rows.filter(r=>r.id).length}</div><div class="stat-label">Tracked Sources</div></div>
+      <div class="stat-card"><div class="stat-icon" style="background:var(--gray100)">🚶</div><div class="stat-value">${(byId['__none__']||{count:0}).count}</div><div class="stat-label">Walk-in / Untracked</div></div>
+    </div>
+    <table class="report-table">
+      <thead><tr><th>Source</th><th style="text-align:right">Sales</th><th style="text-align:right">% of Txns</th><th style="text-align:right">Revenue</th><th style="text-align:right">% Revenue</th><th style="text-align:right">Est. Profit</th><th>Share</th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+      <tfoot><tr style="font-weight:700;border-top:2px solid var(--gray200)">
+        <td>TOTAL</td><td style="text-align:right">${grandCount}</td><td style="text-align:right">100%</td>
+        <td style="text-align:right">${kes(grandTotal)}</td><td style="text-align:right">100%</td>
+        <td style="text-align:right;color:var(--green)">${kes(rows.reduce((a,r)=>a+r.profit,0))}</td><td></td>
+      </tr></tfoot>
+    </table>
+    <p style="font-size:12px;color:var(--gray400);margin-top:12px">💡 Tip: To start tracking sources, select one from the <strong>SOURCE</strong> dropdown on the POS before charging each sale. Manage source categories in <strong>Settings → Sale Sources</strong>.</p>
+  </div>`;
+}
+
 function loadSettings(){
   const s=DB.get('settings')||{};
   document.getElementById('sb-business').textContent=s.bizName||'Your Business';
@@ -7204,17 +7358,23 @@ function renderSalesHistory(){
     return;
   }
   const pmIcon={cash:'💵',mpesa:'📱',card:'💳',credit:'📒'};
-  tbody.innerHTML=filtered.map(s=>`<tr ${s.saleType==='transfer'?'style="background:#f0f9ff"':''}>
+  const _srcMapSH={};getSaleSources().forEach(s=>_srcMapSH[s.id]=s);
+  tbody.innerHTML=filtered.map(s=>{
+    const srcObj=s.sourceId?(_srcMapSH[s.sourceId]||null):null;
+    const srcBadge=srcObj?`<span class="src-badge" style="background:${srcObj.color}18;color:${srcObj.color};border-color:${srcObj.color}44;margin-left:4px">${srcObj.name}</span>`:
+      s.sourceName?`<span class="src-badge" style="background:#f3f4f6;color:#6b7280;border-color:#d1d5db;margin-left:4px">${s.sourceName}</span>`:'';
+    return`<tr ${s.saleType==='transfer'?'style="background:#f0f9ff"':''}>
     <td style="font-size:12px;white-space:nowrap">${fmt(s.date)}</td>
     <td style="font-family:monospace;font-size:12px">${s.id}</td>
     <td>${s.cashierName}</td>
     <td style="font-size:12px">${s.items.length} item${s.items.length!==1?'s':''}<br><span style="color:var(--gray400)">${s.items.map(i=>i.productName).join(', ').slice(0,40)}${s.items.map(i=>i.productName).join(', ').length>40?'…':''}</span></td>
-    <td><span class="badge badge-gray">${pmIcon[s.paymentMethod]||''} ${s.paymentMethod}</span>${s.saleType==='transfer'?'<span class="badge badge-blue" style="margin-left:4px">🔄 Transfer</span>':''}</td>
+    <td><span class="badge badge-gray">${pmIcon[s.paymentMethod]||''} ${s.paymentMethod}</span>${s.saleType==='transfer'?'<span class="badge badge-blue" style="margin-left:4px">🔄 Transfer</span>':''}${srcBadge}</td>
     <td>${kes(s.subtotal)}</td>
     <td style="color:var(--gray500)">${kes(s.tax)}</td>
     <td style="font-weight:700">${kes(s.total)}</td>
     <td><button class="btn btn-secondary btn-sm" onclick="showSaleDetail('${s.id}')">View</button></td>
-  </tr>`).join('');
+  </tr>`;
+  }).join('');
 }
 
 function resetSHFilters(){
