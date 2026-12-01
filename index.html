@@ -7291,7 +7291,22 @@ function showBinCard(productId){
   const _receipts=DB.all('receipts');
   const _returns=DB.all('returns');
 
-  tbody.innerHTML=hist.map((h,i)=>{
+  // Recompute running balance from qty chain — tolerates stockAfter corruption caused by
+  // Supabase sync overwriting product stock with a stale value mid-session.
+  // qty is always correct (it's the transaction delta, not derived from product.stock).
+  // Seed from first entry: balance before first entry = first.stockAfter − first.qty
+  let _rb = hist.length>0 ? ((hist[0].stockAfter||0)-(hist[0].qty||0)) : 0;
+  const _bals = hist.map(h=>{ _rb+=(h.qty||0); return _rb; });
+  // Warn if the history chain disagrees with the stored product stock
+  const _chainStock = _bals[_bals.length-1];
+  if(hist.length>0 && _chainStock!==p.stock){
+    tbody.innerHTML=`<tr><td colspan="8"><div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:6px;padding:8px 14px;font-size:12px;color:#92400e;margin-bottom:4px">
+      ⚠️ <strong>Stock discrepancy detected.</strong> History chain totals <strong>${_chainStock} units</strong> but product record shows <strong>${p.stock} units</strong>.
+      This is usually caused by a cloud sync conflict. Use a Stock Adjustment to correct the product stock.
+    </div></td></tr>`;
+  } else { tbody.innerHTML=''; }
+
+  tbody.innerHTML+=hist.map((h,i)=>{
     const isIn=h.qty>0;
     const notes=h.notes||'';
 
@@ -7333,7 +7348,7 @@ function showBinCard(productId){
       <td><span class="badge ${typeColor[h.type]||'badge-gray'}">${typeLabel[h.type]||h.type}</span></td>
       <td style="text-align:right;font-weight:700;color:var(--green)">${isIn?'+'+h.qty:'—'}</td>
       <td style="text-align:right;font-weight:700;color:var(--red)">${!isIn?Math.abs(h.qty):'—'}</td>
-      <td style="text-align:right;font-weight:700;font-size:15px">${h.stockAfter}</td>
+      <td style="text-align:right;font-weight:700;font-size:15px">${_bals[i]}</td>
       <td style="font-size:12px">${h.userName||'—'}</td>
       <td style="font-size:12px;color:var(--gray500)">${notes||'—'}</td>
     </tr>`;
@@ -7346,7 +7361,7 @@ function showBinCard(productId){
     <td colspan="3" style="text-align:right;font-size:12px;color:var(--gray500)">TOTALS</td>
     <td style="text-align:right;color:var(--green)">+${totalIn}</td>
     <td style="text-align:right;color:var(--red)">${totalOut}</td>
-    <td style="text-align:right">${p.stock}</td>
+    <td style="text-align:right">${_chainStock}</td>
     <td colspan="2"></td>
   </tr>`;
 
