@@ -4145,7 +4145,7 @@ function checkout(){
   });
   // Record sale
   const totalDiscount=cart.reduce((a,i)=>{const orig=i.originalPrice||i.sellPrice;return a+(orig-i.sellPrice)*i.qty;},0);
-  const sale={id:saleId,items:cart.map(i=>({productId:i.productId,productName:i.name,qty:i.qty,sellPrice:i.sellPrice,originalPrice:i.originalPrice||i.sellPrice,discountAmount:(i.originalPrice||i.sellPrice)-i.sellPrice,buyPrice:i.buyPrice})),subtotal,tax,total,discount:totalDiscount,paymentMethod:selectedPayment,paidAmount,creditAmount,customerId:customer?customer.id:'',customerName:customer?customer.name:'',cashierId:currentUser.id,cashierName:currentUser.name,date:now()};
+  const sale={id:saleId,items:cart.map(i=>({productId:i.productId,productName:i.name,qty:i.qty,sellPrice:i.sellPrice,originalPrice:i.originalPrice||i.sellPrice,discountAmount:(i.originalPrice||i.sellPrice)-i.sellPrice,buyPrice:i.buyPrice})),subtotal,tax,total,discount:totalDiscount,paymentMethod:selectedPayment,paidAmount,creditAmount,customerId:customer?customer.id:'',customerName:customer?customer.name:'',cashierId:currentUser.id,cashierName:currentUser.name,date:now(),saleType:activePricingTier==='transfer'?'transfer':'sale'};
   DB.push('sales',sale);
   // Update customer balance if credit involved
   if(customer&&creditAmount>0){
@@ -5710,7 +5710,7 @@ function renderReports(){
    END OF DAY REPORT
 ════════════════════════════════════════════════ */
 function buildEODData(dateStr){
-  const sales=DB.all('sales').filter(s=>s.date.startsWith(dateStr));
+  const sales=DB.all('sales').filter(s=>s.saleType!=='transfer'&&s.date.startsWith(dateStr));
   const payments=DB.all('payments').filter(p=>p.date.startsWith(dateStr));
   const receipts=DB.all('receipts').filter(r=>(r.postedAt||r.date||'').startsWith(dateStr));
 
@@ -6000,7 +6000,7 @@ function printPaymentReceipt(payment,customer,balanceBefore){
 function renderDailyReport(){
   const from=_reportDates.dailyFrom;
   const to=_reportDates.dailyTo;
-  const allSales=DB.all('sales');
+  const allSales=DB.all('sales').filter(s=>s.saleType!=='transfer');
   const todayStr=new Date().toISOString().slice(0,10);
   const days=[];
   if(from){
@@ -6068,7 +6068,7 @@ function renderDailyReport(){
 function renderProfitReport(){
   const from=_reportDates.profitFrom;
   const to=_reportDates.profitTo;
-  let sales=DB.all('sales');
+  let sales=DB.all('sales').filter(s=>s.saleType!=='transfer');
   if(from) sales=sales.filter(s=>s.date>=from);
   if(to) sales=sales.filter(s=>s.date<=to+'T23:59:59');
   const productMap={};
@@ -6294,7 +6294,7 @@ function renderStaffReport(){
   const daysLeft=totalDays-daysPassed;
 
   // Filter sales to this month only
-  const sales=DB.all('sales').filter(s=>s.status!=='void'&&s.date>=monthStart&&s.date<=monthEnd+'T23:59:59');
+  const sales=DB.all('sales').filter(s=>s.status!=='void'&&s.saleType!=='transfer'&&s.date>=monthStart&&s.date<=monthEnd+'T23:59:59');
   const staffMap={};
   sales.forEach(s=>{
     if(!staffMap[s.cashierId]) staffMap[s.cashierId]={id:s.cashierId,name:s.cashierName||'Unknown',count:0,total:0,profit:0};
@@ -7204,12 +7204,12 @@ function renderSalesHistory(){
     return;
   }
   const pmIcon={cash:'💵',mpesa:'📱',card:'💳',credit:'📒'};
-  tbody.innerHTML=filtered.map(s=>`<tr>
+  tbody.innerHTML=filtered.map(s=>`<tr ${s.saleType==='transfer'?'style="background:#f0f9ff"':''}>
     <td style="font-size:12px;white-space:nowrap">${fmt(s.date)}</td>
     <td style="font-family:monospace;font-size:12px">${s.id}</td>
     <td>${s.cashierName}</td>
     <td style="font-size:12px">${s.items.length} item${s.items.length!==1?'s':''}<br><span style="color:var(--gray400)">${s.items.map(i=>i.productName).join(', ').slice(0,40)}${s.items.map(i=>i.productName).join(', ').length>40?'…':''}</span></td>
-    <td><span class="badge badge-gray">${pmIcon[s.paymentMethod]||''} ${s.paymentMethod}</span></td>
+    <td><span class="badge badge-gray">${pmIcon[s.paymentMethod]||''} ${s.paymentMethod}</span>${s.saleType==='transfer'?'<span class="badge badge-blue" style="margin-left:4px">🔄 Transfer</span>':''}</td>
     <td>${kes(s.subtotal)}</td>
     <td style="color:var(--gray500)">${kes(s.tax)}</td>
     <td style="font-weight:700">${kes(s.total)}</td>
@@ -7959,9 +7959,9 @@ function buildQuoteHTML(q){
       ${q.attn?`<strong>Attn:</strong> ${q.attn}<br>`:''}
     </div>
     <table class="quote-table">
-      <thead><tr><th>#</th><th>Description</th><th>SKU</th><th style="text-align:right">Qty</th><th style="text-align:right">Unit Price</th><th style="text-align:right">Amount</th></tr></thead>
+      <thead><tr><th>#</th><th>Description</th><th style="text-align:right">Qty</th><th style="text-align:right">Unit Price</th><th style="text-align:right">Amount</th></tr></thead>
       <tbody>${q.items.map((i,idx)=>`<tr>
-        <td>${idx+1}</td><td>${i.name}</td><td style="font-family:monospace;font-size:11px">${i.sku||''}</td>
+        <td>${idx+1}</td><td>${i.name}</td>
         <td style="text-align:right">${i.qty}</td>
         <td style="text-align:right">${kes(i.unitPrice)}</td>
         <td style="text-align:right"><strong>${kes(i.qty*i.unitPrice)}</strong></td>
@@ -8701,7 +8701,7 @@ function _daysTo(dateStr){
 function renderFastMovers(){
   const days=parseInt(document.getElementById('mkt-fast-period').value||'30');
   const since=Date.now()-days*86400000;
-  const sales=DB.all('sales').filter(s=>new Date(s.date).getTime()>=since && s.status!=='void');
+  const sales=DB.all('sales').filter(s=>new Date(s.date).getTime()>=since && s.status!=='void' && s.saleType!=='transfer');
   const map={};
   sales.forEach(s=>(s.items||[]).forEach(i=>{
     const k=i.productId||i.productName;
@@ -8853,7 +8853,7 @@ function getCampaignPerformance(campaign){
   const end=new Date(campaign.endDate).getTime()+86400000; // inclusive end
   const duration=end-start;
   const priorStart=start-duration;
-  const sales=DB.all('sales').filter(s=>s.status!=='void');
+  const sales=DB.all('sales').filter(s=>s.status!=='void'&&s.saleType!=='transfer');
   const inCamp=sales.filter(s=>{const t=new Date(s.date).getTime();return t>=start&&t<end;});
   const priorPeriod=sales.filter(s=>{const t=new Date(s.date).getTime();return t>=priorStart&&t<start;});
   const campRev=inCamp.reduce((a,x)=>a+(x.total||0),0);
